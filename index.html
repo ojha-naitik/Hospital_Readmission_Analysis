@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hospital 30-Day Readmission Analysis &amp; Risk Simulator</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <header>
+        <h1>Hospital 30-Day Readmission Analysis &amp; Risk Simulator</h1>
+        <p>A 30-day readmission means a patient returns to hospital within 30 days of being discharged. This tool
+            explores patterns in diabetes encounters from 130 US hospitals (1999–2008). It gives analytical risk
+            insight, not medical advice.</p>
+        <section class="connection" aria-label="Backend connection">
+            <label class="switch"><input type="checkbox" id="liveToggle" role="switch"> Use Live FastAPI Backend (off =
+                Demo Mode)</label>
+            <label for="apiUrl">API base URL</label>
+            <input type="url" id="apiUrl">
+            <button type="button" id="testBtn">Test connection</button>
+            <span id="badge" class="badge" role="status">Demo Mode</span>
+            <label for="metricsFile">Load metrics.json</label>
+            <input type="file" id="metricsFile" accept=".json,application/json">
+            <p id="notice" class="notice" aria-live="polite" hidden></p>
+        </section>
+    </header>
+
+    <main>
+        <section aria-labelledby="kpiTitle">
+            <h2 id="kpiTitle">Sample / Demo Metrics</h2>
+            <dl class="kpis">
+                <div>
+                    <dt>Cohort size</dt>
+                    <dd id="kCohort"></dd>
+                </div>
+                <div>
+                    <dt>30-day readmission rate</dt>
+                    <dd id="kRate"></dd>
+                </div>
+                <div>
+                    <dt>ROC-AUC</dt>
+                    <dd id="kRoc"></dd>
+                </div>
+                <div>
+                    <dt>PR-AUC</dt>
+                    <dd id="kPr"></dd>
+                </div>
+            </dl>
+        </section>
+
+        <section aria-labelledby="simTitle">
+            <h2 id="simTitle">Risk simulator</h2>
+            <div class="sim">
+                <form id="form">
+                    <div class="wide">
+                        <label for="age_num">Age band midpoint: <output id="ageOut">65</output> years</label>
+                        <input type="range" id="age_num" name="age_num" min="5" max="95" step="10" value="65">
+                    </div>
+                    <div><label for="time_in_hospital">Days in hospital (1–14)</label><input type="number"
+                            id="time_in_hospital" name="time_in_hospital" min="1" max="14" value="4" required></div>
+                    <div><label for="num_lab_procedures">Lab procedures (1–130)</label><input type="number"
+                            id="num_lab_procedures" name="num_lab_procedures" min="1" max="130" value="43" required>
+                    </div>
+                    <div><label for="num_medications">Medications (1–80)</label><input type="number"
+                            id="num_medications" name="num_medications" min="1" max="80" value="15" required></div>
+                    <div><label for="number_diagnoses">Number of diagnoses (1–16)</label><input type="number"
+                            id="number_diagnoses" name="number_diagnoses" min="1" max="16" value="7" required></div>
+                    <fieldset class="wide">
+                        <legend>Prior visits in the past year (10 = 10 or more)</legend>
+                        <div><label for="number_inpatient">Inpatient</label><input type="number" id="number_inpatient"
+                                name="number_inpatient" min="0" max="10" value="0" required></div>
+                        <div><label for="number_emergency">Emergency</label><input type="number" id="number_emergency"
+                                name="number_emergency" min="0" max="10" value="0" required></div>
+                        <div><label for="number_outpatient">Outpatient</label><input type="number"
+                                id="number_outpatient" name="number_outpatient" min="0" max="10" value="0" required>
+                        </div>
+                    </fieldset>
+                    <div class="wide"><label for="discharge_disposition">Discharged to</label>
+                        <select id="discharge_disposition" name="discharge_disposition">
+                            <option value="1">Discharged to home</option>
+                            <option value="6">Home with home health service</option>
+                            <option value="3">Skilled nursing facility (SNF)</option>
+                            <option value="2">Another short-term hospital</option>
+                            <option value="22">Rehab facility</option>
+                            <option value="5">Another inpatient care institution</option>
+                            <option value="Other">Other / unknown</option>
+                        </select>
+                    </div>
+                    <div><label for="diag_1_group">Primary diagnosis group</label>
+                        <select id="diag_1_group" name="diag_1_group">
+                            <option>Circulatory</option>
+                            <option>Respiratory</option>
+                            <option>Digestive</option>
+                            <option>Diabetes</option>
+                            <option>Injury</option>
+                            <option>Musculoskeletal</option>
+                            <option>Genitourinary</option>
+                            <option>Neoplasms</option>
+                            <option>Other</option>
+                            <option>Unknown</option>
+                        </select>
+                    </div>
+                    <div><label for="insulin">Insulin</label><select id="insulin" name="insulin">
+                            <option>No</option>
+                            <option selected>Steady</option>
+                            <option>Up</option>
+                            <option>Down</option>
+                        </select></div>
+                    <div><label for="change">Medication changed during stay?</label><select id="change" name="change">
+                            <option>No</option>
+                            <option>Ch</option>
+                        </select></div>
+                    <div><label for="diabetesMed">On diabetes medication?</label><select id="diabetesMed"
+                            name="diabetesMed">
+                            <option>Yes</option>
+                            <option>No</option>
+                        </select></div>
+                    <details class="wide">
+                        <summary>Advanced (optional)</summary>
+                        <label for="A1Cresult">A1C result</label><select id="A1Cresult" name="A1Cresult">
+                            <option>Not Tested</option>
+                            <option>Norm</option>
+                            <option>&gt;7</option>
+                            <option>&gt;8</option>
+                        </select>
+                        <label for="max_glu_serum">Max glucose serum</label><select id="max_glu_serum"
+                            name="max_glu_serum">
+                            <option>Not Tested</option>
+                            <option>Norm</option>
+                            <option>&gt;200</option>
+                            <option>&gt;300</option>
+                        </select>
+                    </details>
+                    <button type="submit" id="predictBtn" class="wide">Estimate risk</button>
+                </form>
+
+                <div class="result">
+                    <div aria-live="polite">
+                        <p id="spinner" class="spinner" hidden>Calculating…</p>
+                        <p id="banner" class="notice" hidden></p>
+                        <p id="empty">Fill in the details and select “Estimate risk”.</p>
+                        <div id="output" hidden>
+                            <p id="prob" class="prob"></p>
+                            <p><span id="band" class="band"></span></p>
+                            <div class="track" aria-hidden="true"><i id="baseline"></i><b id="marker"></b></div>
+                            <p class="small">Scale 0–60%. The thin line marks the average patient.</p>
+                            <p>Average patient in this dataset: 9.0%</p>
+                            <div id="factorsBox">
+                                <h3>Top factors</h3>
+                                <ul id="factors"></ul>
+                            </div>
+                            <p id="version" class="small"></p>
+                        </div>
+                    </div>
+                    <p class="disclaimer">This is an analytical estimate from a model with limited accuracy (ROC-AUC
+                        about 0.65). It is not medical advice and must not be used for clinical decisions.</p>
+                </div>
+            </div>
+        </section>
+
+        <section aria-labelledby="insightTitle">
+            <h2 id="insightTitle">Data and model insights</h2>
+            <p id="source" class="small"></p>
+            <div class="charts">
+                <div>
+                    <h3>Feature importance</h3>
+                    <ul id="featureChart" class="bars"></ul>
+                </div>
+                <div>
+                    <h3>Primary diagnosis groups (patients)</h3>
+                    <ul id="diagChart" class="bars"></ul>
+                </div>
+            </div>
+        </section>
+    </main>
+    <script src="app.js"></script>
+</body>
+
+</html>
