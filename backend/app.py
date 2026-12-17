@@ -41,6 +41,11 @@ MODELS = BASE_DIR / "models"
 model = joblib.load(MODELS / "readmission_lgbm.joblib")
 encoder = joblib.load(MODELS / "ordinal_encoder.joblib")
 meta = json.load(open(MODELS / "model_meta.json"))
+
+# Second model from 3_target_a.ipynb: regression for length of stay (days).
+los_model = joblib.load(MODELS / "los_lgbm.joblib")
+los_encoder = joblib.load(MODELS / "los_encoder.joblib")
+los_meta = json.load(open(MODELS / "los_meta.json"))
 try:
     assets = json.load(open(MODELS / "app_assets.json"))
 except FileNotFoundError:
@@ -144,12 +149,13 @@ def run_model(patient, given):
 
     # per-feature push on this prediction (log-odds), built into LightGBM
     contrib = model.predict(X, pred_contrib=True)[0][:-1]
-    order = np.argsort(-np.abs(contrib))[:3]
+    order = np.argsort(-np.abs(contrib))[:6]
     top_factors = [{
         "feature": FEATURES[i],
         "value": patient[FEATURES[i]],
         "direction": "increases" if contrib[i] > 0 else "decreases",
         "impact": round(float(abs(contrib[i])), 3),
+        "signed_impact": round(float(contrib[i]), 6),
         # True when the user did not send this field and we filled in a typical value
         "assumed": FEATURES[i] in ALLOWED_INPUTS and FEATURES[i] not in given,
     } for i in order]
@@ -162,6 +168,58 @@ def run_model(patient, given):
         "high_risk": score >= THRESHOLD,
         "top_factors": top_factors,
         "model_version": assets["model_version"],
+    }
+
+
+def run_los_model(patient):
+    """Predict length of stay using the feature order saved by 3_target_a.ipynb."""
+    feature_order = los_meta["feature_order"]
+    missing = [column for column in feature_order if column not in patient]
+    if missing:
+        raise ApiError(
+            "The length-of-stay model is missing input features.",
+            500,
+            [f"Missing feature columns: {', '.join(missing)}",
+             "Check that both notebooks use the same cleaned-data schema and that backend defaults cover every model feature."]
+        )
+
+    row = pd.DataFrame([{column: patient[column] for column in feature_order}])
+    los_cat_cols = los_meta["categorical_columns"]
+    if los_cat_cols:
+        row[los_cat_cols] = los_encoder.transform(
+            row[los_cat_cols].fillna("Missing").astype(str)
+        )
+
+    prediction = float(los_model.predict(row[feature_order])[0])
+    low, high = los_meta.get("clip_range", [1, 14])
+    prediction = float(np.clip(prediction, low, high))
+
+    # LightGBM per-row contributions explain how each feature moves the model output
+    # away from its baseline. Keep this optional so prediction still works if the
+    # saved estimator does not expose LightGBM's pred_contrib interface.
+    top_factors = []
+    explanation_available = False
+    try:
+        contributions = np.asarray(los_model.predict(row[feature_order], pred_contrib=True))[0][:-1]
+        order = np.argsort(-np.abs(contributions))[:6]
+        top_factors = [{
+            "feature": feature_order[i],
+            "value": str(patient.get(feature_order[i], "Unknown")),
+            "direction": "increases" if contributions[i] > 0 else "decreases",
+            "impact": round(float(abs(contributions[i])), 3),
+            "signed_impact": round(float(contributions[i]), 6),
+        } for i in order]
+        explanation_available = True
+    except (TypeError, ValueError, AttributeError, IndexError):
+        pass
+
+    return {
+        "predicted_days": round(prediction, 1),
+        "predicted_days_rounded": int(np.clip(np.rint(prediction), low, high)),
+        "model": "Tuned LightGBM Regressor",
+        "target": los_meta.get("target", "time_in_hospital"),
+        "top_factors": top_factors,
+        "explanation_available": explanation_available,
     }
 
 
@@ -201,7 +259,7 @@ def checked_patient(inputs):
 def index():
     return {
         "name": "Hospital readmission API",
-        "routes": ["GET /health", "GET /options", "GET /metrics", "POST /predict",
+        "routes": ["GET /health", "GET /options", "GET /metrics", "POST /predict (readmission + length of stay)",
                    "GET /predictions", "GET /predictions/{id}", "PUT /predictions/{id}"],
     }
 
@@ -236,6 +294,7 @@ def predict(inputs: dict = Body(...)):
         "updated_at": now(),
         "inputs": inputs,
         "result": run_model(patient, inputs),
+        "los_result": run_los_model(patient),
     }
     PREDICTIONS[record["id"]] = record
     return record
@@ -263,6 +322,7 @@ def update_prediction(pid: str, changes: dict = Body(...)):
     patient = checked_patient(merged)
     record["inputs"] = merged
     record["result"] = run_model(patient, merged)
+    record["los_result"] = run_los_model(patient)
     record["updated_at"] = now()
     return record
 

@@ -164,8 +164,46 @@ function factorLine(f) {
     return li;
 }
 
+function renderContributionChart(containerId, factors, emptyMessage) {
+    const container = $(containerId);
+    container.replaceChildren();
+    if (!Array.isArray(factors) || !factors.length) {
+        container.append(el("p", "chart-empty", emptyMessage));
+        return;
+    }
+    const max = Math.max(...factors.map((f) => Math.abs(Number(f.signed_impact ?? f.impact ?? 0))), 0.000001);
+    for (const f of factors) {
+        const value = Number(f.signed_impact ?? ((f.direction === "increases" ? 1 : -1) * Number(f.impact || 0)));
+        const row = el("div", "contribution-row");
+        const title = el("div", "contribution-title");
+        title.append(el("strong", "", label(f.feature)));
+        const displayValue = typeof f.value === "number" ? f.value : optionText(f.feature, f.value);
+        title.append(el("span", "", `${displayValue}${f.assumed ? " · typical value assumed" : ""}`));
+        const track = el("div", "contribution-track");
+        const bar = el("span", `contribution-bar ${value >= 0 ? "positive" : "negative"}`);
+        bar.style.width = `${Math.max(2, Math.abs(value) / max * 48)}%`;
+        if (value >= 0) bar.style.left = "50%";
+        else { bar.style.right = "50%"; }
+        track.append(bar);
+        const direction = el("span", `contribution-direction ${value >= 0 ? "positive-text" : "negative-text"}`,
+            value >= 0 ? "↑ increases" : "↓ decreases");
+        row.append(title, track, direction);
+        container.append(row);
+    }
+}
+
 function renderResult(record) {
     const r = record.result;
+    const los = record.los_result;
+    if (los) {
+        $("losDays").textContent = Number(los.predicted_days).toFixed(1);
+        $("losRounded").textContent = `Rounded estimate: ${los.predicted_days_rounded} day(s) · ${los.model}`;
+        $("losResult").dataset.ready = "true";
+    } else {
+        $("losDays").textContent = "–";
+        $("losRounded").textContent = "Length-of-stay model result was not returned.";
+        $("losResult").dataset.ready = "false";
+    }
     $("readout").dataset.band = r.risk_band.toLowerCase();
     $("prob").textContent = pct(r.probability);
     $("verdict").textContent = `${r.risk_band} risk`;
@@ -175,6 +213,12 @@ function renderResult(record) {
         ? "The model flags this patient as high risk. "
         : "The model does not flag this patient as high risk. ") + `The average patient is at ${avg}.`;
     $("factors").replaceChildren(...r.top_factors.map(factorLine));
+    renderContributionChart("readmissionFactors", r.top_factors, "No per-patient explanation was returned by this model.");
+    renderContributionChart("losFactors", los && los.top_factors, "The LOS model did not provide per-patient feature contributions. Prediction is still available.");
+    $("losExplanationNote").textContent = los && los.explanation_available
+        ? "The strongest positive and negative feature contributions for this patient's estimated stay."
+        : "To enable this chart, the saved LOS estimator must support LightGBM pred_contrib explanations.";
+    $("patientExplanations").hidden = false;
     $("version").textContent = `Assessment ${record.id} · model ${r.model_version}`;
     $("detail").hidden = false;
 }
@@ -242,7 +286,7 @@ function busy(on) {
     $("readout").classList.toggle("spin", on);
     $("predictBtn").disabled = on;
     $("updateBtn").disabled = on;
-    $("predictBtn").textContent = on ? "Estimating…" : "Estimate risk";
+    $("predictBtn").textContent = on ? "Predicting both…" : "Predict both targets";
 }
 
 async function run(call) {

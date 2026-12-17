@@ -4,9 +4,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Readmission Risk Estimator</title>
-  <meta name="description"
-    content="Estimate a diabetic patient's chance of returning to hospital within 30 days of discharge.">
+  <title>Hospital Stay & Readmission Predictor</title>
+  <meta name="description" content="Estimate a patient's length of hospital stay and 30-day readmission risk.">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 
@@ -28,9 +27,9 @@
 
   <main>
     <section class="intro">
-      <h1>Will this patient be back within 30 days?</h1>
-      <p>Enter what is known at discharge. A model trained on 70,000 diabetes patients from 130 US hospitals
-        (1999–2008) estimates the chance of readmission.</p>
+      <h1>Hospital Stay & Readmission Predictor</h1>
+      <p>Enter the patient details once to receive two estimates: expected length of stay and 30-day readmission risk.
+      </p>
     </section>
 
     <div id="offline" class="offline" role="alert" hidden>
@@ -107,12 +106,30 @@
 
         <p id="formError" class="form-error" role="alert" hidden></p>
         <div class="actions">
-          <button type="submit" id="predictBtn" class="primary" disabled>Estimate risk</button>
+          <button type="submit" id="predictBtn" class="primary" disabled>Predict both targets</button>
           <button type="button" id="updateBtn" class="ghost" hidden>Update this assessment</button>
         </div>
       </form>
+    </div>
 
-      <aside class="readout" id="readout" data-band="none" aria-live="polite" aria-label="Risk estimate">
+    <section class="results-grid" aria-label="Prediction results">
+      <section class="los-result result-card" id="losResult" aria-live="polite" data-ready="false">
+        <div class="result-heading">
+          <p class="eyebrow">TARGET 1 · REGRESSION</p>
+          <h2>Length of Stay</h2>
+          <p class="result-subtitle">Predicted number of days in hospital</p>
+        </div>
+        <p class="los-number"><span id="losDays">–</span> <small>days</small></p>
+        <p id="losRounded" class="note">Submit the patient form to estimate length of stay.</p>
+        <p class="disclaimer">Estimates the expected duration of the hospital stay. This is an analytical estimate, not
+          medical advice.</p>
+      </section>
+
+      <aside class="readout result-card" id="readout" data-band="none" aria-live="polite"
+        aria-label="Target 2 readmission risk">
+        <p class="eyebrow">TARGET 2 · CLASSIFICATION</p>
+        <h2>30-Day Readmission</h2>
+        <p class="result-subtitle">Estimated probability of readmission</p>
         <svg class="dial" viewBox="0 0 200 124" role="img" aria-label="Risk dial">
           <path class="dial-track" d="M14 104 A86 86 0 0 1 186 104" />
           <path class="dial-fill" id="dialFill" d="M14 104 A86 86 0 0 1 186 104" />
@@ -129,51 +146,81 @@
           <ul id="factors" class="factors"></ul>
           <p class="small" id="version"></p>
         </div>
-        <p class="disclaimer">An analytical estimate from a model with limited accuracy (ROC-AUC about 0.65). It is not
-          medical
-          advice and must not guide clinical decisions.</p>
+        <p class="disclaimer">Model performance is limited (ROC-AUC about 0.65). This estimate is for educational
+          analysis only, not medical advice or a clinical decision tool.</p>
       </aside>
-    </div>
-
-    <section class="block" id="recent">
-      <h2>Recent assessments</h2>
-      <ul id="history" class="history"></ul>
-    </section>
-
-    <section class="block" id="about">
-      <h2>About the model</h2>
-      <dl class="stats">
-        <div>
-          <dt>Patients in training data</dt>
-          <dd id="kCohort">–</dd>
-        </div>
-        <div>
-          <dt>Readmitted within 30 days</dt>
-          <dd id="kRate">–</dd>
-        </div>
-        <div>
-          <dt>ROC-AUC on unseen patients</dt>
-          <dd id="kRoc">–</dd>
-        </div>
-        <div>
-          <dt>Flagged patients who are readmitted</dt>
-          <dd id="kPrec">–</dd>
-        </div>
-      </dl>
-      <p class="note">The model ranks patients better than chance but is far from certain: most patients it flags are
-        not
-        readmitted, and it misses many who are. Percentages shown above are calibrated against held-out patients.</p>
-      <div class="charts">
-        <div>
-          <h3>What the model relies on most</h3>
-          <ul id="featureChart" class="bars"></ul>
-        </div>
-        <div>
-          <h3>Main diagnosis of patients in the data</h3>
-          <ul id="diagChart" class="bars"></ul>
-        </div>
       </div>
-    </section>
+
+
+      <section class="explanations" id="patientExplanations" hidden aria-live="polite">
+        <div class="explanations-heading">
+          <div>
+            <p class="eyebrow">PATIENT-LEVEL MODEL EXPLANATIONS</p>
+            <h2>What influenced these predictions?</h2>
+            <p class="note">Bars show how each feature moves the model output relative to its baseline. They describe
+              model behaviour, not medical causes.</p>
+          </div>
+        </div>
+        <div class="explanation-grid">
+          <article class="explanation-card">
+            <p class="eyebrow">TARGET 1 · REGRESSION</p>
+            <h3>Length of Stay — key attributes</h3>
+            <p class="chart-legend"><span class="legend-down">← Lowers predicted days</span><span
+                class="legend-up">Raises predicted days →</span></p>
+            <div id="losFactors" class="contribution-chart"></div>
+            <p id="losExplanationNote" class="chart-note"></p>
+          </article>
+          <article class="explanation-card">
+            <p class="eyebrow">TARGET 2 · CLASSIFICATION</p>
+            <h3>Readmission — key attributes</h3>
+            <p class="chart-legend"><span class="legend-down">← Lowers model score</span><span class="legend-up">Raises
+                model score →</span></p>
+            <div id="readmissionFactors" class="contribution-chart"></div>
+            <p class="chart-note">Readmission contributions are shown on the model's raw score (log-odds) scale, not as
+              percentage-point changes in probability.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="block" id="recent">
+        <h2>Recent assessments</h2>
+        <ul id="history" class="history"></ul>
+      </section>
+
+      <section class="block" id="about">
+        <h2>About the model</h2>
+        <dl class="stats">
+          <div>
+            <dt>Patients in training data</dt>
+            <dd id="kCohort">–</dd>
+          </div>
+          <div>
+            <dt>Readmitted within 30 days</dt>
+            <dd id="kRate">–</dd>
+          </div>
+          <div>
+            <dt>ROC-AUC on unseen patients</dt>
+            <dd id="kRoc">–</dd>
+          </div>
+          <div>
+            <dt>Flagged patients who are readmitted</dt>
+            <dd id="kPrec">–</dd>
+          </div>
+        </dl>
+        <p class="note">The model ranks patients better than chance but is far from certain: most patients it flags are
+          not
+          readmitted, and it misses many who are. Percentages shown above are calibrated against held-out patients.</p>
+        <div class="charts">
+          <div>
+            <h3>What the model relies on most</h3>
+            <ul id="featureChart" class="bars"></ul>
+          </div>
+          <div>
+            <h3>Main diagnosis of patients in the data</h3>
+            <ul id="diagChart" class="bars"></ul>
+          </div>
+        </div>
+      </section>
   </main>
   <script src="js/app.js"></script>
 </body>
